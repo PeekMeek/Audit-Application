@@ -126,6 +126,15 @@ Each page costs roughly a cent or two to read. Photos go straight from the phone
 - Lines without a bullet are added to the item above, so long descriptions are fine.
 - **Any orientation works.** If a page photo is sideways or upside down, the AI reports which way it's turned, and the app straightens the photo and reads it again. That second reading roughly doubles the cost for that page. You can also tap ⟳ on a photo to turn it yourself before reading.
 - **Part photos are straightened too.** When you add a part photo, the app does a quick, low-cost check of which way is up, using cues like ruler numbers, printed text and the table surface, and turns the photo if needed. If there's no clear cue, it leaves the photo as taken. ⟳ is available on part photos on both the capture and review screens.
+- **Repeated numbers are joined.** If the same number appears on more than one line, such as two lines starting "4.", or 4a / 4b / 4.1, all of those lines go into that one item, in order.
+- **"Notes:" lines** (or "Note:") go into the **Notes** section instead of counting as an item. Unmarked lines right below a note are part of it.
+
+## Photos, cropping and sketches
+
+- **✎ on any photo** opens the editor. **Crop** by dragging the corners or edges. **Draw** with six colors and three pen sizes, with Undo. Cropping a notebook page down to one entry before reading also helps the AI.
+- **Several part photos:** add as many as you like. All of them go in the Teams message. Tap **☆** on one to make it the **Excel** photo (★ Excel). Only that one goes into the Image row.
+- **Design sketch:** under *Suggested AM material/process* on the review screen, add a photo of a sketch, or tap **✂︎ From notebook page** to crop a sketch you drew in the notebook. It goes under the text in **Notes for Additive Solution** in Excel and appears in the Teams message.
+- Teams caps message size, so the app shrinks the pictures to fit. If there are too many, the card says how many more are in the app. Turn pictures off in ⚙︎ if you ever need to.
 - If a value doesn't fit its field (words where 1–10 should be, a cost with no number), the app flags it and suggests a skipped line. Use **↓** on the first misplaced field to push it and everything below down one slot, or **↑** to remove an extra line. A value removed with ↑ goes into *Other notes*.
 
 ## How notebook items map to the Excel form

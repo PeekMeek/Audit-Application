@@ -3,7 +3,7 @@
 When someone taps **Save & post to Teams**, the same Teams workflow also:
 
 1. Opens that person's workbook: `<Audit folder>/<Name> Notes/3_Workstream_Template_<Name>.xlsx`
-2. Adds a **new tab** for the application, copied from your blank "Additive Application" form, with every row filled in and the part photo in the Image row
+2. Adds a **new tab** for the application, copied from your blank "Additive Application" form, with every row filled in, the chosen part photo in the Image row, and the design sketch (if any) under *Notes for Additive Solution*
 3. Adds a line to that workbook's **Summary** tab, with a link to the new tab
 4. Adds a line to the shared **Audit Summary.xlsx** in the audit folder, with a link to the person's workbook
 
@@ -27,6 +27,8 @@ On each phone: **⚙︎ → Notes folder name** (for example `Brenden`), then **
 ---
 
 ## 2. Add the two Office Scripts (admin, one time)
+
+> **Updating a script later:** open it from **Automate → All Scripts**, select all the code, paste the new version over it, and **Save script**. Keep the same name. The workflow picks up the change automatically.
 
 1. Open any workbook in **Excel for the web**, for example your own Workstream workbook.
 2. Go to **Automate** → **New Script**.

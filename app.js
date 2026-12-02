@@ -22,8 +22,8 @@
   const SETTINGS_KEY = 'aa.settings.v1';
   let settings = loadSettings();
   function loadSettings() {
-    try { return Object.assign({ name: '', owner: '', folder: '', provider: 'anthropic', apiKey: '', model: '', azureEndpoint: '', azureDeployment: '', webhook: '', thumb: false }, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); }
-    catch (e) { return { name: '', owner: '', provider: 'anthropic', apiKey: '', model: '', azureEndpoint: '', azureDeployment: '', webhook: '', thumb: false }; }
+    try { return Object.assign({ name: '', owner: '', folder: '', provider: 'anthropic', apiKey: '', model: '', azureEndpoint: '', azureDeployment: '', webhook: '', teamsPhotos: true }, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); }
+    catch (e) { return { name: '', owner: '', provider: 'anthropic', apiKey: '', model: '', azureEndpoint: '', azureDeployment: '', webhook: '', teamsPhotos: true }; }
   }
   function saveSettingsToStore() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); return true; }
@@ -131,11 +131,33 @@
     ctx.translate(c.width / 2, c.height / 2); ctx.rotate(deg * Math.PI / 180); ctx.drawImage(img, -w / 2, -h / 2);
     return { dataUrl: c.toDataURL('image/jpeg', 0.88), w: c.width, h: c.height };
   }
-  function thumb(photo, onRemove, onRotate) {
-    return el('div', { class: 'thumb' },
+  // opts: { onRemove, onRotate, onEdit, onStar, featured }
+  function thumb(photo, opts) {
+    opts = opts || {};
+    return el('div', { class: 'thumb' + (opts.featured ? ' featured' : '') },
       el('img', { src: photo.dataUrl, alt: '', onclick: () => view(photo.dataUrl) }),
-      onRemove ? el('button', { class: 'x', 'aria-label': 'Remove photo', onclick: onRemove, text: '✕' }) : null,
-      onRotate ? el('button', { class: 'rot', 'aria-label': 'Rotate photo', title: 'Rotate', onclick: onRotate, text: '⟳' }) : null);
+      opts.onStar ? el('button', { class: 'star', type: 'button', title: 'Use this photo in Excel', onclick: opts.onStar, text: opts.featured ? '★ Excel' : '☆' }) : null,
+      opts.onRemove ? el('button', { class: 'x', type: 'button', 'aria-label': 'Remove photo', onclick: opts.onRemove, text: '✕' }) : null,
+      opts.onRotate ? el('button', { class: 'rot', type: 'button', 'aria-label': 'Rotate photo', title: 'Rotate', onclick: opts.onRotate, text: '⟳' }) : null,
+      opts.onEdit ? el('button', { class: 'edit', type: 'button', 'aria-label': 'Crop or draw', title: 'Crop or draw', onclick: opts.onEdit, text: '✎' }) : null);
+  }
+  // Thumbnails for an editable list of photos. `featured` / `setFeatured` are only used for part photos.
+  function photoList(list, rerender, extra) {
+    extra = extra || {};
+    return list.map((p, i) => thumb(p, {
+      featured: extra.starred ? i === extra.featured() : false,
+      onStar: extra.starred && list.length > 1 ? () => { extra.setFeatured(i); rerender(); } : null,
+      onRemove: () => {
+        list.splice(i, 1);
+        if (extra.starred) { const f = extra.featured(); if (f === i) extra.setFeatured(0); else if (f > i) extra.setFeatured(f - 1); }
+        if (extra.changed) extra.changed(); rerender();
+      },
+      onRotate: async () => { list[i] = await rotatePhoto(list[i], 90); if (extra.changed) extra.changed(); rerender(); },
+      onEdit: async () => {
+        const out = await AAEditor.open(list[i], { title: extra.title || 'Edit photo' });
+        if (out) { list[i] = out; if (extra.changed) extra.changed(); rerender(); }
+      }
+    }));
   }
 
   /* ================= settings screen ================= */
@@ -149,7 +171,7 @@
     $('#set-azure-endpoint').value = settings.azureEndpoint;
     $('#set-azure-deployment').value = settings.azureDeployment;
     $('#set-webhook').value = settings.webhook;
-    $('#set-thumb').checked = !!settings.thumb;
+    $('#set-thumb').checked = settings.teamsPhotos !== false;
     $('#setup-intro').textContent = settings.name ? 'Everything here stays on this device.' : 'Welcome! Set this phone up once. Everything here stays on this device.';
     syncProviderFields();
     show('settings', settings.name ? 'Settings' : 'Set up');
@@ -177,7 +199,7 @@
       azureEndpoint: $('#set-azure-endpoint').value.trim(),
       azureDeployment: $('#set-azure-deployment').value.trim(),
       webhook: $('#set-webhook').value.trim(),
-      thumb: $('#set-thumb').checked
+      teamsPhotos: $('#set-thumb').checked
     });
   }
   $('#btn-save-settings').addEventListener('click', () => {
@@ -199,14 +221,15 @@
   /* ================= home ================= */
   let entries = [];
   async function renderHome() {
-    try { entries = (await DB.all()).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')); }
+    try { entries = (await DB.all()).map(normalizeEntry).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')); }
     catch (e) { entries = []; toast('Saved entries couldn\'t be loaded on this device.', true); }
     const list = $('#entry-list'); list.replaceChildren();
     entries.forEach(e => {
       const d = F.derive(e);
       const chip = el('span', { class: 'chip', text: d.urgency || '–' });
       chip.style.background = d.urgency ? urgColor(d.urgency) : 'var(--muted)';
-      const pic = e.partPhoto ? el('img', { class: 'pic', src: e.partPhoto.dataUrl, alt: '' }) : el('div', { class: 'pic none', text: '▧' });
+      const fp = F.featuredPhoto(e);
+      const pic = fp ? el('img', { class: 'pic', src: fp.dataUrl, alt: '' }) : el('div', { class: 'pic none', text: '▧' });
       const sub = [d.department, fmtDate(e.createdAt)].filter(Boolean).join(' · ');
       list.append(el('div', { class: 'entry', role: 'button', tabindex: '0', onclick: () => openReview(e, false) },
         pic,
@@ -240,7 +263,14 @@
   }
 
   /* ================= capture ================= */
-  let cap = { notebook: [], part: null };
+  let cap = { notebook: [], parts: [], excel: 0 };
+  // Older entries kept one part photo in `partPhoto`; now there's a list plus the one chosen for Excel.
+  function normalizeEntry(e) {
+    if (!Array.isArray(e.partPhotos)) { e.partPhotos = e.partPhoto ? [e.partPhoto] : []; e.excelPhoto = 0; }
+    delete e.partPhoto;
+    if (e.sketch === undefined) e.sketch = null;
+    return e;
+  }
   function renderChecklist() {
     const fill = (ol, list) => { ol.replaceChildren(...list.map(f => el('li', { text: f.label }))); };
     fill($('#list-required'), F.REQUIRED);
@@ -248,19 +278,17 @@
   }
   function openCapture() {
     if (!settings.name) { openSettings(); return; }
-    cap = { notebook: [], part: null };
+    cap = { notebook: [], parts: [], excel: 0 };
     renderCapture();
     $('#checklist').open = true;
     $('#read-status').hidden = true;
     show('capture', 'New application');
   }
   function renderCapture() {
-    $('#thumbs-notebook').replaceChildren(...cap.notebook.map((p, i) => thumb(p,
-      () => { cap.notebook.splice(i, 1); renderCapture(); },
-      async () => { cap.notebook[i] = await rotatePhoto(cap.notebook[i], 90); renderCapture(); })));
-    $('#thumbs-part').replaceChildren(...(cap.part ? [thumb(cap.part,
-      () => { cap.part = null; renderCapture(); },
-      async () => { cap.part = await rotatePhoto(cap.part, 90); renderCapture(); })] : []));
+    $('#thumbs-notebook').replaceChildren(...photoList(cap.notebook, renderCapture, { title: 'Notebook page' }));
+    $('#thumbs-part').replaceChildren(...photoList(cap.parts, renderCapture, {
+      title: 'Part photo', starred: true, featured: () => cap.excel, setFeatured: (i) => { cap.excel = i; }
+    }));
     const ai = settings.provider !== 'none';
     $('#btn-read').hidden = !ai;
     $('#btn-read').disabled = cap.notebook.length === 0;
@@ -273,17 +301,8 @@
     for (const f of files) {
       try {
         const p = await fileToPhoto(f, kind === 'part' ? PART_MAX : NOTEBOOK_MAX);
-        if (kind === 'part') {
-          cap.part = p;
-          autoStraightenPart(() => cap.part, (np) => {
-            const old = cap.part; cap.part = np;
-            if (current === 'capture') renderCapture();
-            // If the review screen already opened with this photo, update it there too.
-            if (draft && draft.isNew && draft.entry.partPhoto && draft.entry.partPhoto.dataUrl === old.dataUrl) {
-              draft.entry.partPhoto = np; renderFields(collectFields());
-            }
-          });
-        } else cap.notebook.push(p);
+        if (kind === 'part') { cap.parts.push(p); autoStraightenPart(p); }
+        else cap.notebook.push(p);
       } catch (e) { toast(e.message, true); }
     }
     if (kind === 'notebook' && cap.notebook.length) $('#checklist').open = false;
@@ -313,7 +332,7 @@
         try { result = await readWithAI(cap.notebook); }
         catch (e) { /* keep the first reading if the second one fails */ }
       }
-      openReview(newEntry(result.fields, result.extraText), true, result);
+      openReview(newEntry(result.fields, [result.notes, result.extraText].filter(Boolean).join('\n')), true, result);
     } catch (e) {
       toast(e.message, true);
     } finally {
@@ -326,7 +345,8 @@
       id: uid(), createdAt: now, updatedAt: now, postedAt: null,
       originator: settings.name, workstreamOwner: settings.owner, notesFolder: settings.folder || firstName(settings.name),
       fields: Object.assign(Object.fromEntries(F.KEYS.map(k => [k, ''])), fields),
-      otherNotes: otherNotes || '', notebookPhotos: cap.notebook.slice(), partPhoto: cap.part
+      otherNotes: otherNotes || '', notebookPhotos: cap.notebook.slice(),
+      partPhotos: cap.parts.slice(), excelPhoto: Math.min(cap.excel, Math.max(0, cap.parts.length - 1)), sketch: null
     };
   }
 
@@ -388,15 +408,21 @@
     const text = await askAI([small], F.buildPartOrientationPrompt(), 200);
     return F.parseOrientation(text);
   }
-  // Runs in the background after a part photo is added. `get`/`set` read and replace the photo
-  // wherever it lives (capture screen or review screen), only if it hasn't changed meanwhile.
-  async function autoStraightenPart(get, set) {
-    const original = get();
+  // Runs in the background after a part photo is added, then swaps the straightened copy in
+  // wherever that photo is now (capture screen or review screen), if it hasn't been changed meanwhile.
+  async function autoStraightenPart(original) {
     if (!original || !aiReady()) return;
     try {
       const deg = await partPhotoTurn(original);
-      if (!deg || get() !== original) return;
-      set(await rotatePhoto(original, deg));
+      if (!deg) return;
+      const np = await rotatePhoto(original, deg);
+      let swapped = false;
+      const swapIn = (list) => { const i = list.findIndex(p => p.dataUrl === original.dataUrl); if (i >= 0) { list[i] = np; swapped = true; } };
+      swapIn(cap.parts);
+      if (draft) swapIn(draft.entry.partPhotos);
+      if (!swapped) return;
+      if (current === 'capture') renderCapture();
+      if (current === 'review' && draft) renderFields(collectFields());
       toast('Part photo straightened. Tap ⟳ if it\'s still not right.');
     } catch (e) { /* leave the photo as taken; the ⟳ button is still there */ }
   }
@@ -410,31 +436,55 @@
   }
   async function postEntry(entry) {
     if (!settings.webhook) throw new Error('Add the Teams webhook URL in Settings to post.');
-    // Teams rejects messages over ~28 KB, so keep the whole card under a safe budget.
-    const BUDGET = 22000;
-    let payload = F.buildTeamsPayload(entry);
-    const textSize = JSON.stringify(payload).length;
-    if (settings.thumb && entry.partPhoto && textSize < BUDGET - 3000) {
-      const room = BUDGET - textSize;
-      const tries = [[320, 0.6], [260, 0.55], [220, 0.5], [180, 0.45], [140, 0.4]];
-      for (const [dim, q] of tries) {
-        const t = (await toJpeg(entry.partPhoto.dataUrl, dim, q)).dataUrl;
-        if (t.length <= room) { payload = F.buildTeamsPayload(entry, { thumbnailDataUrl: t }); break; }
-      }
-    }
+    const payload = await buildTeamsCard(entry);
     // Entry data for the workflow's SharePoint Excel steps (ignored by the Teams card step).
-    let photo = null;
-    // The workflow accepts at most 256 KB per request, so keep the Excel photo well under that.
-    if (entry.partPhoto) {
-      const tries = [[1200, 0.8], [1000, 0.75], [850, 0.7], [700, 0.65], [560, 0.6], [440, 0.55]];
-      for (const [dim, q] of tries) {
-        const p = await toJpeg(entry.partPhoto.dataUrl, dim, q);
-        const b64 = p.dataUrl.split(',')[1];
-        if (b64.length <= 150000 || dim === 440) { photo = { base64: b64, w: p.w, h: p.h }; break; }
-      }
-    }
-    payload.entry = F.buildEntryData(entry, photo);
+    // The workflow accepts at most 256 KB per request, so keep the pictures well under that.
+    const featured = F.featuredPhoto(entry);
+    const photo = featured ? await fitBase64(featured, [[1200, 0.8], [1000, 0.75], [850, 0.7], [700, 0.65], [560, 0.6], [440, 0.55]], 120000) : null;
+    const sketch = entry.sketch ? await fitBase64(entry.sketch, [[900, 0.8], [750, 0.75], [600, 0.7], [480, 0.65], [380, 0.6]], 60000) : null;
+    payload.entry = F.buildEntryData(entry, photo, sketch);
     await sendToTeams(settings.webhook, payload);
+  }
+  // Shrinks a photo step by step until its base64 fits `limit` characters (the last size is always used).
+  async function fitBase64(photo, tries, limit) {
+    for (let i = 0; i < tries.length; i++) {
+      const p = await toJpeg(photo.dataUrl, tries[i][0], tries[i][1]);
+      const b64 = p.dataUrl.split(',')[1];
+      if (b64.length <= limit || i === tries.length - 1) return { base64: b64, w: p.w, h: p.h };
+    }
+  }
+  // Teams rejects messages over ~28 KB, so the card's pictures share a safe budget.
+  // The sketch comes first, then as many part photos as fit (the Excel photo first).
+  async function buildTeamsCard(entry) {
+    const BUDGET = 22000;
+    const base = JSON.stringify(F.buildTeamsPayload(entry, { morePhotos: 9 })).length;
+    if (settings.teamsPhotos === false) return F.buildTeamsPayload(entry);
+    let room = BUDGET - base;
+    const smallest = async (photo, tries, cap) => {
+      for (const [dim, q] of tries) {
+        const u = (await toJpeg(photo.dataUrl, dim, q)).dataUrl;
+        if (u.length <= cap) return u;
+      }
+      return null;
+    };
+    let sketchUrl = null;
+    if (entry.sketch && room > 3000) {
+      sketchUrl = await smallest(entry.sketch, [[420, 0.6], [340, 0.55], [280, 0.5], [220, 0.45]], Math.min(8000, room - 1000));
+      if (sketchUrl) room -= sketchUrl.length + 200;
+    }
+    const list = F.partPhotos(entry).slice();
+    const fi = Math.min(entry.excelPhoto || 0, Math.max(0, list.length - 1));
+    if (list.length) list.unshift(list.splice(fi, 1)[0]);
+    const urls = [];
+    for (let i = 0; i < list.length; i++) {
+      const share = Math.floor(room / (list.length - i));
+      if (share < 2500) break;
+      const tries = list.length === 1 ? [[320, 0.6], [260, 0.55], [220, 0.5], [180, 0.45], [140, 0.4]] : [[240, 0.55], [200, 0.5], [160, 0.45], [130, 0.4]];
+      const u = await smallest(list[i], tries, Math.min(share, 12000) - 150);
+      if (!u) break;
+      urls.push(u); room -= u.length + 150;
+    }
+    return F.buildTeamsPayload(entry, { photoDataUrls: urls, sketchDataUrl: sketchUrl, morePhotos: list.length - urls.length });
   }
 
   /* ================= review ================= */
@@ -444,7 +494,7 @@
     const v = F.validate(entry.fields);
     const warnings = [];
     (result.warnings || []).concat(v.warnings).forEach(w => { if (!warnings.includes(w)) warnings.push(w); });
-    draft = { entry: JSON.parse(JSON.stringify(entry)), isNew, flagged: new Set((result.uncertain || []).concat(v.flagged)), dirty: false, warnings, raw: {} };
+    draft = { entry: normalizeEntry(JSON.parse(JSON.stringify(entry))), isNew, flagged: new Set((result.uncertain || []).concat(v.flagged)), dirty: false, warnings, raw: {} };
     if (!isNew) { draft.flagged = new Set(); draft.warnings = []; }
     ['urgency', 'confidence'].forEach(k => { draft.raw[k] = entry.fields[k] || ''; });
     $('#rv-originator').value = entry.originator || '';
@@ -484,22 +534,27 @@
     if (f.type === 'scale') {
       row.append(slider(f, value, unflag));
     } else if (f.type === 'photo') {
-      const box = el('div', { class: 'part-photo' });
+      const box = el('div');
       const renderPhoto = () => {
-        const p = draft.entry.partPhoto;
-        box.replaceChildren(
-          p ? thumb(p, () => { draft.entry.partPhoto = null; draft.dirty = true; renderPhoto(); },
-            async () => { draft.entry.partPhoto = await rotatePhoto(draft.entry.partPhoto, 90); draft.dirty = true; renderPhoto(); })
-            : el('span', { class: 'hint', text: 'No part photo' }),
-          el('label', { class: 'btn secondary file-btn' }, p ? 'Replace' : '📷 Add part photo',
-            el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (ev) => {
-              const file = ev.target.files && ev.target.files[0]; if (!file) return;
-              try {
-                draft.entry.partPhoto = await fileToPhoto(file, PART_MAX); draft.dirty = true; renderPhoto();
-                const d = draft;
-                autoStraightenPart(() => d.entry.partPhoto, (np) => { d.entry.partPhoto = np; if (draft === d) renderPhoto(); });
-              } catch (e) { toast(e.message, true); }
-            } })));
+        const e = draft.entry, list = e.partPhotos;
+        const gallery = el('div', { class: 'thumbs' }, photoList(list, renderPhoto, {
+          title: 'Part photo', starred: true, changed: () => { draft.dirty = true; },
+          featured: () => e.excelPhoto || 0, setFeatured: (i) => { e.excelPhoto = i; draft.dirty = true; }
+        }));
+        const addPhotos = async (ev) => {
+          for (const file of Array.from(ev.target.files || [])) {
+            try { const p = await fileToPhoto(file, PART_MAX); list.push(p); draft.dirty = true; autoStraightenPart(p); }
+            catch (err) { toast(err.message, true); }
+          }
+          ev.target.value = ''; renderPhoto();
+        };
+        box.replaceChildren(...[
+          list.length ? gallery : el('p', { class: 'hint', text: 'No part photos yet.' }),
+          list.length > 1 ? el('p', { class: 'hint', text: 'All photos go in the Teams message. Tap ☆ to choose the one for Excel.' }) : null,
+          el('div', { class: 'photo-tools' },
+            el('label', { class: 'btn secondary file-btn' }, '📷 Take', el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: addPhotos })),
+            el('label', { class: 'btn secondary file-btn' }, '🖼 Choose', el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: addPhotos })))
+        ].filter(Boolean));
       };
       renderPhoto();
       row.append(box);
@@ -512,8 +567,45 @@
       ta.addEventListener('input', () => { grow(); unflag(); });
       requestAnimationFrame(grow);
       row.append(ta);
+      if (f.key === 'suggestedAM') row.append(sketchBox());
     }
     return row;
+  }
+  // Sketch of the suggested AM design: a photo of a drawing, or a piece cropped from the notebook page.
+  function sketchBox() {
+    const box = el('div', { class: 'sketch-box' });
+    const render = () => {
+      const e = draft.entry;
+      const setSketch = (p) => { e.sketch = p; draft.dirty = true; render(); };
+      const fromFile = async (ev) => {
+        const file = ev.target.files && ev.target.files[0]; ev.target.value = '';
+        if (!file) return;
+        try { setSketch(await fileToPhoto(file, PART_MAX)); } catch (err) { toast(err.message, true); }
+      };
+      const pages = e.notebookPhotos || [];
+      const cropFrom = async (page) => {
+        const out = await AAEditor.open(page, { mode: 'crop', title: 'Crop the sketch' });
+        if (out) setSketch(out);
+      };
+      const picker = el('div', { class: 'page-pick', hidden: true },
+        pages.map((p, i) => el('img', { src: p.dataUrl, alt: 'Page ' + (i + 1), onclick: () => cropFrom(p) })));
+      box.replaceChildren(...[
+        el('div', { class: 'lbl2', text: 'Design sketch (optional)' }),
+        e.sketch ? el('div', { class: 'thumbs', style: 'margin-top:6px' }, thumb(e.sketch, {
+          onRemove: () => setSketch(null),
+          onRotate: async () => setSketch(await rotatePhoto(e.sketch, 90)),
+          onEdit: async () => { const out = await AAEditor.open(e.sketch, { mode: 'draw', title: 'Design sketch' }); if (out) setSketch(out); }
+        })) : null,
+        el('div', { class: 'photo-tools' },
+          el('label', { class: 'btn secondary file-btn' }, e.sketch ? '📷 Retake' : '📷 Photo of sketch', el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: fromFile })),
+          el('label', { class: 'btn secondary file-btn' }, '🖼 Choose', el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: fromFile })),
+          pages.length ? el('button', { class: 'btn secondary', type: 'button', text: '✂︎ From notebook page',
+            onclick: () => { if (pages.length === 1) cropFrom(pages[0]); else picker.hidden = !picker.hidden; } }) : null),
+        pages.length > 1 ? picker : null
+      ].filter(Boolean));
+    };
+    render();
+    return box;
   }
   function slider(f, raw, onChange) {
     const isU = f.key === 'urgency';
