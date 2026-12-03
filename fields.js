@@ -94,6 +94,7 @@ How to read the page:
 - If the writer did write a field label (for example "EAU: 500"), use the label to place the value and leave the label out of the value.
 - When the text after the mark is just "N/A", "—", "-" or "x", the field was left blank on purpose: return "".
 - Transcribe the handwriting as written. Invent nothing. Keep units, $ signs and abbreviations. Fix only obvious misspellings you are sure about.
+- Dimensions: if a size such as 3" x 2", 3 x 2 x 0.5 in, 300mm x 300mm x 60mm or 4' x 8' is written anywhere on the page, partSize should contain it. Copy it into partSize (keep it where it was written too). If partSize already has text, add the dimensions after it.
 - urgency and confidence should be numbers from 1 to 10. Return just the number when you can read one.
 - If a value does not fit its field (for example words where a 1-10 number is expected), a bullet was probably skipped or added. Still place values by position, mark the affected fields uncertain, and explain in warnings.
 - Mark a field uncertain when the handwriting is hard to read or its placement is doubtful.
@@ -176,6 +177,37 @@ Reply with JSON only: {"rotateToFix":0,"confident":true} where rotateToFix is 0,
     }
     if (!(fields.appName || '').trim()) { flagged.push('appName'); warnings.push('Application Name is empty.'); }
     return { warnings, flagged };
+  }
+
+  /* ---------- dimensions → part size ---------- */
+  // Finds sizes like 3" x 2", 3 x 2 x 0.5 in, 300mm x 300mm, 4' x 8', 1 1/2" x 3/4". A unit is required
+  // somewhere in the match so plain counts such as "2x4 hrs" or "5 x 2 shifts" aren't mistaken for sizes.
+  const DIM_NUM = '(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?)';
+  const DIM_UNIT = '(?:"|”|″|\'\'|in\\.?(?![a-z])|inch(?:es)?|mm|cm|m(?![a-z])|ft\\.?|feet|\'|’|′)';
+  const DIM_PART = DIM_NUM + '\\s*' + DIM_UNIT + '?';
+  const DIM_RE = new RegExp(DIM_PART + '(?:\\s*[x×X*]\\s*' + DIM_PART + '){1,2}(?:\\s*' + DIM_UNIT + ')?', 'g');
+  const UNIT_RE = new RegExp(DIM_UNIT, 'i');
+  function findDimensions(text) {
+    const out = [];
+    for (const m of String(text || '').matchAll(DIM_RE)) {
+      if (UNIT_RE.test(m[0].replace(/\s*[x×X*]\s*/g, ' '))) out.push(m[0].trim());
+    }
+    return out;
+  }
+  // If any item mentions a size that part size doesn't already have, copy it into part size.
+  function fillPartSize(fields) {
+    const size = fields.partSize || '';
+    if (findDimensions(size).length) return { fields, from: null };
+    for (const f of ALL) {
+      if (f.key === 'partSize' || f.type === 'scale' || f.type === 'photo') continue;
+      const dims = findDimensions(fields[f.key]);
+      if (dims.length) {
+        const out = Object.assign({}, fields);
+        out.partSize = [size.trim(), dims.join('; ')].filter(Boolean).join('; ');
+        return { fields: out, from: f };
+      }
+    }
+    return { fields, from: null };
   }
 
   /* ---------- fixing a shift ---------- */
@@ -337,6 +369,7 @@ Reply with JSON only: {"rotateToFix":0,"confident":true} where rotateToFix is 0,
       updatedAt: entry.updatedAt,
       originator: entry.originator || '',
       notesFolder: (entry.notesFolder || '').trim(),
+      auditSite: entry.auditSite || '',
       workstreamOwner: entry.workstreamOwner || '',
       rows: {
         originator: d.originator, department: d.department, workstreamOwner: d.workstreamOwner,
@@ -359,7 +392,7 @@ Reply with JSON only: {"rotateToFix":0,"confident":true} where rotateToFix is 0,
     fieldNumber, buildEntryData, partPhotos, featuredPhoto, photoSummary,
     REQUIRED, SUPPORTING, ALL, KEYS, byKey, TEMPLATE_ROWS,
     clean, scaleValue, confidenceMarks, urgencyHue, urgencyHex,
-    buildPrompt, parseAIResponse, buildPartOrientationPrompt, parseOrientation, validate, shiftDown, shiftUp, derive,
+    buildPrompt, parseAIResponse, findDimensions, fillPartSize, buildPartOrientationPrompt, parseOrientation, validate, shiftDown, shiftUp, derive,
     buildTeamsPayload, buildTestPayload
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

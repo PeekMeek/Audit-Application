@@ -106,6 +106,9 @@ label.check input { width: 20px; height: 20px; }
 .posted { color: #2e9d4c; font-weight: 700; }
 .empty { text-align: center; color: var(--muted); padding: 30px 10px; }
 .export-bar .btn { width: 100%; }
+.sync-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); padding: 0 4px; }
+.sync-line.error { color: var(--danger); }
+.btn.link.small { width: auto; padding: 4px 6px; font-size: 13px; }
 
 /* review fields */
 .field { padding: 10px 0; border-top: 1px solid var(--line); }

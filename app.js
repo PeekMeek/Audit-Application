@@ -22,8 +22,8 @@
   const SETTINGS_KEY = 'aa.settings.v1';
   let settings = loadSettings();
   function loadSettings() {
-    try { return Object.assign({ name: '', owner: '', folder: '', provider: 'anthropic', apiKey: '', model: '', azureEndpoint: '', azureDeployment: '', webhook: '', teamsPhotos: true }, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); }
-    catch (e) { return { name: '', owner: '', provider: 'anthropic', apiKey: '', model: '', azureEndpoint: '', azureDeployment: '', webhook: '', teamsPhotos: true }; }
+    try { return Object.assign({ name: '', owner: '', folder: '', provider: 'anthropic', apiKey: '', model: '', azureEndpoint: '', azureDeployment: '', webhook: '', teamsPhotos: true, syncUrl: '', syncToken: '', auditSite: '', sites: [] }, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); }
+    catch (e) { return { name: '', owner: '', provider: 'anthropic', apiKey: '', model: '', azureEndpoint: '', azureDeployment: '', webhook: '', teamsPhotos: true, syncUrl: '', syncToken: '', auditSite: '', sites: [] }; }
   }
   function saveSettingsToStore() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); return true; }
@@ -172,6 +172,10 @@
     $('#set-azure-deployment').value = settings.azureDeployment;
     $('#set-webhook').value = settings.webhook;
     $('#set-thumb').checked = settings.teamsPhotos !== false;
+    $('#set-sync-url').value = settings.syncUrl || '';
+    $('#set-sync-token').value = settings.syncToken || '';
+    fillSiteSelect($('#set-site'), settings.auditSite);
+    showSyncStatus();
     $('#setup-intro').textContent = settings.name ? 'Everything here stays on this device.' : 'Welcome! Set this phone up once. Everything here stays on this device.';
     syncProviderFields();
     show('settings', settings.name ? 'Settings' : 'Set up');
@@ -199,15 +203,48 @@
       azureEndpoint: $('#set-azure-endpoint').value.trim(),
       azureDeployment: $('#set-azure-deployment').value.trim(),
       webhook: $('#set-webhook').value.trim(),
-      teamsPhotos: $('#set-thumb').checked
+      teamsPhotos: $('#set-thumb').checked,
+      syncUrl: $('#set-sync-url').value.trim().replace(/\/+$/, ''),
+      syncToken: $('#set-sync-token').value.trim(),
+      auditSite: $('#set-site').value
     });
   }
+  // A sync link pasted as https://…workers.dev#token fills both boxes.
+  $('#set-sync-url').addEventListener('change', () => {
+    const v = $('#set-sync-url').value.trim(), i = v.indexOf('#');
+    if (i > 0) { $('#set-sync-url').value = v.slice(0, i); if (!$('#set-sync-token').value) $('#set-sync-token').value = v.slice(i + 1); }
+  });
+  function fillSiteSelect(sel, current) {
+    const sites = settings.sites || [];
+    const opts = [el('option', { value: '', text: sites.length ? 'Default audit (set by admin)' : 'Default audit' })]
+      .concat(sites.map(s => el('option', { value: s.id, text: s.label || s.id })));
+    if (current && !sites.some(s => s.id === current)) opts.push(el('option', { value: current, text: current + ' (no longer listed)' }));
+    sel.replaceChildren(...opts);
+    sel.value = current || '';
+  }
+  $('#btn-refresh-sites').addEventListener('click', async () => {
+    const s = readSettingsForm();
+    if (!s.syncUrl || !s.syncToken) { toast('Enter the sync server and your token first.', true); return; }
+    try {
+      const cfg = await syncApi('GET', '/config', null, s);
+      settings.sites = Array.isArray(cfg.sites) ? cfg.sites : [];
+      saveSettingsToStore();
+      fillSiteSelect($('#set-site'), $('#set-site').value);
+      toast(`Connected as ${cfg.person}. ${settings.sites.length} audit site${settings.sites.length === 1 ? '' : 's'} available.`);
+    } catch (e) { toast(e.message, true); }
+  });
+  $('#btn-sync-now').addEventListener('click', async () => {
+    settings = readSettingsForm(); saveSettingsToStore();
+    await syncNow(false); showSyncStatus();
+  });
   $('#btn-save-settings').addEventListener('click', () => {
     const s = readSettingsForm();
     if (!s.name) { toast('Enter your name. It starts every Teams message.', true); $('#set-name').focus(); return; }
     if (s.webhook && !/^https:\/\//i.test(s.webhook)) { toast('The webhook URL should start with https://', true); return; }
+    if (s.syncUrl && !/^https?:\/\//i.test(s.syncUrl)) { toast('The sync server should start with https://', true); return; }
+    const syncChanged = s.syncUrl !== settings.syncUrl || s.syncToken !== settings.syncToken;
     settings = s;
-    if (saveSettingsToStore()) { toast('Saved'); goHome(); }
+    if (saveSettingsToStore()) { toast('Saved'); goHome(); if (syncChanged) { refreshSites(); syncSoon(0); } }
   });
   $('#btn-test-teams').addEventListener('click', async (ev) => {
     const s = readSettingsForm();
@@ -221,7 +258,7 @@
   /* ================= home ================= */
   let entries = [];
   async function renderHome() {
-    try { entries = (await DB.all()).map(normalizeEntry).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')); }
+    try { entries = (await DB.all()).filter(e => !e.deleted).map(normalizeEntry).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')); }
     catch (e) { entries = []; toast('Saved entries couldn\'t be loaded on this device.', true); }
     const list = $('#entry-list'); list.replaceChildren();
     entries.forEach(e => {
@@ -234,11 +271,12 @@
       list.append(el('div', { class: 'entry', role: 'button', tabindex: '0', onclick: () => openReview(e, false) },
         pic,
         el('div', { class: 'meta' }, el('div', { class: 'name', text: d.appName || '(no name)' }),
-          el('div', { class: 'sub' }, e.postedAt ? el('span', { class: 'posted', text: '✓ Posted · ' }) : null, sub)),
+          el('div', { class: 'sub' }, e.postedAt ? el('span', { class: 'posted', text: '✓ Posted · ' }) : (e.excelAt ? el('span', { class: 'posted', text: '✓ Excel · ' }) : null), sub)),
         chip));
     });
     $('#empty-state').hidden = entries.length > 0;
     $('#export-bar').hidden = entries.length === 0;
+    showSyncStatus();
     $('#btn-export').textContent = `Export workbook (${entries.length} application${entries.length === 1 ? '' : 's'})`;
   }
   $('#btn-new').addEventListener('click', openCapture);
@@ -332,6 +370,12 @@
         try { result = await readWithAI(cap.notebook); }
         catch (e) { /* keep the first reading if the second one fails */ }
       }
+      const dim = F.fillPartSize(result.fields);
+      if (dim.from) {
+        result.fields = dim.fields;
+        result.uncertain = (result.uncertain || []).concat('partSize');
+        result.warnings = (result.warnings || []).concat(`Part size was filled in from item ${F.fieldNumber(dim.from.key)} (${dim.from.label}). Check it's the part's size.`);
+      }
       openReview(newEntry(result.fields, [result.notes, result.extraText].filter(Boolean).join('\n')), true, result);
     } catch (e) {
       toast(e.message, true);
@@ -343,7 +387,7 @@
     const now = new Date().toISOString();
     return {
       id: uid(), createdAt: now, updatedAt: now, postedAt: null,
-      originator: settings.name, workstreamOwner: settings.owner, notesFolder: settings.folder || firstName(settings.name),
+      originator: settings.name, workstreamOwner: settings.owner, auditSite: settings.auditSite || '', notesFolder: settings.folder || firstName(settings.name),
       fields: Object.assign(Object.fromEntries(F.KEYS.map(k => [k, ''])), fields),
       otherNotes: otherNotes || '', notebookPhotos: cap.notebook.slice(),
       partPhotos: cap.parts.slice(), excelPhoto: Math.min(cap.excel, Math.max(0, cap.parts.length - 1)), sketch: null
@@ -434,9 +478,10 @@
     catch (e) { throw new Error('Couldn\'t reach Teams. Check your connection. If it keeps failing, your company may be blocking posts from outside apps.'); }
     if (!res.ok) throw new Error(`Teams didn't accept the message (error ${res.status}). Check the webhook URL in Settings.`);
   }
-  async function postEntry(entry) {
+  async function postEntry(entry, excelOnly) {
     if (!settings.webhook) throw new Error('Add the Teams webhook URL in Settings to post.');
-    const payload = await buildTeamsCard(entry);
+    // Excel only: no card for Teams (an empty list), just the entry data for the SharePoint steps.
+    const payload = excelOnly ? { type: 'message', attachments: [], excelOnly: true } : await buildTeamsCard(entry);
     // Entry data for the workflow's SharePoint Excel steps (ignored by the Teams card step).
     // The workflow accepts at most 256 KB per request, so keep the pictures well under that.
     const featured = F.featuredPhoto(entry);
@@ -487,6 +532,87 @@
     return F.buildTeamsPayload(entry, { photoDataUrls: urls, sketchDataUrl: sketchUrl, morePhotos: list.length - urls.length });
   }
 
+  /* ================= sync between devices ================= */
+  // Each person's entries live on the sync server under their own token. Whichever copy was
+  // changed last wins. Deleted entries leave a small marker so every device removes them.
+  let syncing = false, syncTimer = null, lastSync = { at: null, error: null };
+  try { lastSync = JSON.parse(localStorage.getItem('aa.lastSync') || 'null') || lastSync; } catch (e) { /* first run */ }
+  const syncReady = () => !!(settings.syncUrl && settings.syncToken);
+  async function syncApi(method, path, body, s) {
+    s = s || settings;
+    let res;
+    try {
+      res = await fetch(s.syncUrl.replace(/\/+$/, '') + path, {
+        method, headers: Object.assign({ Authorization: 'Bearer ' + s.syncToken }, body ? { 'Content-Type': 'application/json' } : {}),
+        body: body ? JSON.stringify(body) : undefined
+      });
+    } catch (e) { throw new Error('Couldn\'t reach the sync server. Check your connection.'); }
+    if (res.status === 401) throw new Error('The sync token wasn\'t recognized. Check it in Settings.');
+    if (!res.ok) { let m = ''; try { m = (await res.json()).error || ''; } catch (e) { /* ignore */ } throw new Error(`Sync failed (${res.status})${m ? ': ' + m : ''}.`); }
+    return res.json();
+  }
+  function syncSoon(delay) {
+    if (!syncReady()) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => syncNow(true), delay == null ? 1500 : delay);
+  }
+  async function syncNow(quiet) {
+    if (!syncReady()) { if (!quiet) toast('Add the sync server and your token in Settings first.', true); return; }
+    if (syncing) return;
+    syncing = true; showSyncStatus('Syncing…');
+    let pulled = 0, pushed = 0;
+    try {
+      const remote = await syncApi('GET', '/entries');
+      const local = await DB.all();
+      const lmap = new Map(local.map(e => [e.id, e]));
+      const rmap = new Map(remote.map(r => [r.id, r]));
+      // Send what's newer here
+      for (const l of local) {
+        const r = rmap.get(l.id);
+        if (!r || (l.updatedAt || '') > (r.u || '')) {
+          if (l.deleted && !r) continue; // never synced, nothing to tell other devices
+          await syncApi('PUT', '/entries/' + encodeURIComponent(l.id), l); pushed++;
+        }
+      }
+      // Bring in what's newer there
+      for (const r of remote) {
+        const l = lmap.get(r.id);
+        if (l && (l.updatedAt || '') >= (r.u || '')) continue;
+        if (r.d) { await DB.put({ id: r.id, deleted: true, updatedAt: r.u }); pulled++; continue; }
+        const full = await syncApi('GET', '/entries/' + encodeURIComponent(r.id));
+        if (draft && draft.entry.id === r.id && draft.dirty) continue; // don't pull over an entry being edited
+        await DB.put(normalizeEntry(full)); pulled++;
+      }
+      lastSync = { at: new Date().toISOString(), error: null };
+      if (!quiet) toast(pulled || pushed ? `Synced: ${pushed} sent, ${pulled} received` : 'Everything is up to date');
+    } catch (e) {
+      lastSync = { at: lastSync.at, error: e.message };
+      if (!quiet) toast(e.message, true);
+    } finally {
+      syncing = false;
+      try { localStorage.setItem('aa.lastSync', JSON.stringify(lastSync)); } catch (e) { /* ignore */ }
+      showSyncStatus();
+      if (pulled && current === 'home') renderHome();
+    }
+  }
+  async function refreshSites() {
+    if (!syncReady()) return;
+    try {
+      const cfg = await syncApi('GET', '/config');
+      settings.sites = Array.isArray(cfg.sites) ? cfg.sites : [];
+      saveSettingsToStore();
+      if (current === 'settings') fillSiteSelect($('#set-site'), $('#set-site').value);
+    } catch (e) { /* keep the last list */ }
+  }
+  function showSyncStatus(text) {
+    const line = $('#sync-line'), st = $('#sync-status'), st2 = $('#sync-status-settings');
+    if (!syncReady()) { line.hidden = true; st2.textContent = 'Not set up. Entries stay on this device only.'; return; }
+    const msg = text || (lastSync.error ? 'Sync problem: ' + lastSync.error : lastSync.at ? 'Synced ' + fmtDate(lastSync.at) : 'Not synced yet');
+    line.hidden = false; line.classList.toggle('error', !text && !!lastSync.error);
+    st.textContent = msg; st2.textContent = msg;
+  }
+  $('#btn-sync-home').addEventListener('click', () => syncNow(false));
+
   /* ================= review ================= */
   let draft = null; // { entry, isNew, flagged:Set, dirty }
   function openReview(entry, isNew, result) {
@@ -500,6 +626,8 @@
     $('#rv-originator').value = entry.originator || '';
     $('#rv-owner').value = entry.workstreamOwner || '';
     $('#rv-folder').value = entry.notesFolder || settings.folder || firstName(settings.name);
+    fillSiteSelect($('#rv-site'), entry.auditSite || '');
+    $('#rv-site-label').hidden = !(settings.sites || []).length && !entry.auditSite;
     $('#rv-other').value = entry.otherNotes || '';
     $('#review-pages').replaceChildren(...(entry.notebookPhotos || []).map(p => thumb(p)));
     $('#page-preview').hidden = !(entry.notebookPhotos || []).length;
@@ -665,25 +793,36 @@
     e.originator = $('#rv-originator').value.trim();
     e.workstreamOwner = $('#rv-owner').value.trim();
     e.notesFolder = $('#rv-folder').value.trim();
+    e.auditSite = $('#rv-site').value;
     e.otherNotes = $('#rv-other').value.trim();
     e.updatedAt = new Date().toISOString();
     return e;
   }
-  async function save(post) {
+  // how: false = save only, true = Teams + Excel, 'excel' = Excel only
+  async function save(how) {
+    const post = !!how;
     const e = entryFromForm();
     if (!F.clean(e.fields.appName)) { toast('Add an Application Name before saving.', true); return; }
     const missing = ['urgency', 'confidence'].filter(k => !F.scaleValue(e.fields[k])).map(k => F.byKey[k].label.replace(' (1-10)', ''));
     if (missing.length && !confirm(`${missing.join(' and ')} ${missing.length > 1 ? 'aren\'t' : 'isn\'t'} set. Save anyway?`)) return;
-    if (post && e.postedAt && !confirm('This was already posted to Teams. Post it again?')) return;
-    const buttons = ['#btn-save-post', '#btn-save'].map(s => $(s));
+    if (how === true && e.postedAt && !confirm('This was already posted to Teams. Post it again?')) return;
+    const buttons = ['#btn-save-post', '#btn-save-excel', '#btn-save'].map(s => $(s));
     buttons.forEach(b => { b.disabled = true; });
     try {
       await DB.put(e);
       draft.isNew = false; draft.dirty = false;
       if (post) {
-        try { await postEntry(e); e.postedAt = new Date().toISOString(); await DB.put(e); toast('Saved and posted to Teams'); }
-        catch (err) { toast('Saved, but not posted: ' + err.message, true); openReview(e, false); return; }
+        try {
+          await postEntry(e, how === 'excel');
+          const now = new Date().toISOString();
+          e.excelAt = now; if (how === true) e.postedAt = now;
+          e.updatedAt = now;
+          await DB.put(e);
+          toast(how === 'excel' ? 'Saved and sent to Excel' : 'Saved and posted to Teams');
+        }
+        catch (err) { toast('Saved, but not sent: ' + err.message, true); syncSoon(); openReview(e, false); return; }
       } else toast('Saved');
+      syncSoon();
       goHome();
     } catch (err) {
       toast('Couldn\'t save on this device: ' + err.message, true);
@@ -691,20 +830,28 @@
   }
   $('#btn-save-post').addEventListener('click', () => save(true));
   $('#btn-save').addEventListener('click', () => save(false));
+  $('#btn-save-excel').addEventListener('click', () => save('excel'));
   $('#btn-export-one').addEventListener('click', async () => {
     const e = entryFromForm();
     try { const blob = await AAXlsx.buildWorkbook([e], { summary: false }); await deliverFile(blob, `${(F.clean(e.fields.appName) || 'Additive Application').replace(/[\\/:*?"<>|]/g, ' ').slice(0, 60)}.xlsx`); }
     catch (err) { toast('The form couldn\'t be created: ' + err.message, true); }
   });
   $('#btn-delete').addEventListener('click', async () => {
-    if (!confirm('Delete this entry from this phone? Anything already posted to Teams stays there.')) return;
-    try { await DB.del(draft.entry.id); toast('Deleted'); goHome(); } catch (e) { toast('Couldn\'t delete: ' + e.message, true); }
+    const synced = settings.syncUrl && settings.syncToken;
+    if (!confirm(`Delete this entry${synced ? ' from all your devices' : ' from this phone'}? Anything already in Teams or Excel stays there.`)) return;
+    try {
+      await DB.put({ id: draft.entry.id, deleted: true, updatedAt: new Date().toISOString() }); // a marker so other devices delete it too
+      toast('Deleted'); syncSoon(); goHome();
+    } catch (e) { toast('Couldn\'t delete: ' + e.message, true); }
   });
   ['#rv-originator', '#rv-owner', '#rv-folder', '#rv-other'].forEach(s => $(s).addEventListener('input', () => { if (draft) draft.dirty = true; }));
 
   /* ================= start ================= */
   renderChecklist();
   if (!settings.name) openSettings(); else goHome();
+  if (settings.syncUrl && settings.syncToken) { refreshSites(); syncSoon(0); }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncSoon(0); });
+  window.addEventListener('online', () => syncSoon(0));
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => { /* offline support unavailable */ });
   }

@@ -11,6 +11,10 @@ A phone app (PWA) for logging additive manufacturing application ideas:
 
 Entries are saved on the phone, so the export always includes everything you've logged on that device.
 
+**Sync between devices:** with a personal sync token from the admin, your entries stay the same on your phone, tablet and computer. See [`sync/SYNC-SETUP.md`](sync/SYNC-SETUP.md). The **Audit site** dropdown in Settings, also from the admin, decides which audit's SharePoint folders your entries go to.
+
+**Three ways to save:** **Save & post to Teams** (Teams + Excel), **Save & send to Excel only**, or **Save only** (stays on your devices).
+
 **SharePoint:** the Teams workflow can also add each entry as a new tab in the person's own workbook on SharePoint, plus a shared **Audit Summary.xlsx**. Setup is in [`sharepoint/SHAREPOINT-SETUP.md`](sharepoint/SHAREPOINT-SETUP.md). The phone's own Download and Export buttons stay available as a backup.
 
 ---
@@ -128,6 +132,7 @@ Each page costs roughly a cent or two to read. Photos go straight from the phone
 - **Part photos are straightened too.** When you add a part photo, the app does a quick, low-cost check of which way is up, using cues like ruler numbers, printed text and the table surface, and turns the photo if needed. If there's no clear cue, it leaves the photo as taken. ⟳ is available on part photos on both the capture and review screens.
 - **Repeated numbers are joined.** If the same number appears on more than one line, such as two lines starting "4.", or 4a / 4b / 4.1, all of those lines go into that one item, in order.
 - **"Notes:" lines** (or "Note:") go into the **Notes** section instead of counting as an item. Unmarked lines right below a note are part of it.
+- **Sizes go to part size.** If a size like 3" x 2", 300mm x 300mm x 60mm or 4' x 8' is written anywhere on the page, it's copied into **Approximate part size**. The review screen flags it so you can check it.
 
 ## Photos, cropping and sketches
 
@@ -167,6 +172,7 @@ Below the form, each tab also has a **Notebook Details** section with every item
 | `vendor/jszip.min.js` | Zip library used to write `.xlsx` files (MIT licence) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Makes it installable and lets it open offline |
 | `publish.ps1` | Pushes updates to GitHub from PowerShell |
+| `sync/` | The sync server (Cloudflare Worker) and its setup guide |
 | `sharepoint/` | The two Office Scripts and the setup guide for writing entries into SharePoint Excel |
 | `.gitignore`, `.gitattributes` | Git settings (keeps exported spreadsheets and Windows thumbnail files out of the repo) |
 
