@@ -123,9 +123,10 @@
     for (const [key, label, hint] of F.TEMPLATE_ROWS) {
       sh.set(r, 1, hint ? [{ t: label, b: true }, { t: hint, i: true }] : [{ t: label, b: true }], S.label);
       if (key === 'image') {
-        if (entry.partPhoto) {
-          const sz = fitImage(entry.partPhoto, PXB - 16, 340);
-          sh.images.push({ photo: entry.partPhoto, row: r - 1, col: 1, w: sz.w, h: sz.h });
+        const featured = F.featuredPhoto(entry);
+        if (featured) {
+          const sz = fitImage(featured, PXB - 16, 340);
+          sh.images.push({ photo: featured, row: r - 1, col: 1, w: sz.w, h: sz.h });
           sh.set(r, 2, '', S.value); sh.heights[r] = Math.round((sz.h + 12) * 0.75);
         } else { sh.set(r, 2, '(No part photo)', S.value); sh.heights[r] = 20; }
       } else if (key === 'urgency') {
@@ -135,6 +136,13 @@
         const v = d[key] || '';
         sh.set(r, 2, v, S.value);
         sh.heights[r] = heightFor(Math.max(linesFor(label + hint, WA), linesFor(v, WB)));
+        // The design sketch sits under the text in "Notes for Additive Solution".
+        if (key === 'additiveNotes' && entry.sketch) {
+          const textPt = v ? sh.heights[r] : 4;
+          const sz = fitImage(entry.sketch, PXB - 16, 260);
+          sh.images.push({ photo: entry.sketch, row: r - 1, col: 1, w: sz.w, h: sz.h, offY: Math.round(textPt / 0.75) + 2 });
+          sh.heights[r] = Math.min(409, Math.round(textPt + (sz.h + 12) * 0.75));
+        }
       }
       r++;
     }
@@ -147,12 +155,12 @@
       sh.set(r, 1, [{ t: title, b: true, i: true }], S.label); sh.set(r, 2, '', S.label); sh.merges.push(`A${r}:B${r}`); sh.heights[r] = 20; r++;
       list.forEach((f, i) => {
         let v = (entry.fields || {})[f.key] || '';
-        if (f.key === 'photo') v = entry.partPhoto ? 'Part photo attached (see Image above)' : (v || '');
+        if (f.key === 'photo') v = F.photoSummary(entry) || v;
         sh.set(r, 1, `${F.fieldNumber(f.key)}. ${f.label}`, S.label); sh.set(r, 2, v, S.value);
         sh.heights[r] = heightFor(Math.max(linesFor(f.label, WA), linesFor(v, WB))); r++;
       });
     }
-    if (entry.otherNotes) { sh.set(r, 1, [{ t: 'Other notes', b: true }], S.label); sh.set(r, 2, entry.otherNotes, S.value); sh.heights[r] = heightFor(linesFor(entry.otherNotes, WB)); r++; }
+    if (entry.otherNotes) { sh.set(r, 1, [{ t: 'Notes', b: true }], S.label); sh.set(r, 2, entry.otherNotes, S.value); sh.heights[r] = heightFor(linesFor(entry.otherNotes, WB)); r++; }
     (entry.notebookPhotos || []).forEach((p, i) => {
       const sz = fitImage(p, PXB - 16, 520);
       sh.set(r, 1, [{ t: `Notebook page ${i + 1}`, b: true }], S.label); sh.set(r, 2, '', S.value);
@@ -191,7 +199,7 @@
   /* ---------- assemble the package ---------- */
   function drawingXml(images, firstImageNo) {
     const EMU = 9525;
-    const anchors = images.map((im, i) => `<xdr:oneCellAnchor><xdr:from><xdr:col>${im.col}</xdr:col><xdr:colOff>${6 * EMU}</xdr:colOff><xdr:row>${im.row}</xdr:row><xdr:rowOff>${6 * EMU}</xdr:rowOff></xdr:from><xdr:ext cx="${im.w * EMU}" cy="${im.h * EMU}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 2}" name="Picture ${firstImageNo + i}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${i + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${im.w * EMU}" cy="${im.h * EMU}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`).join('');
+    const anchors = images.map((im, i) => `<xdr:oneCellAnchor><xdr:from><xdr:col>${im.col}</xdr:col><xdr:colOff>${6 * EMU}</xdr:colOff><xdr:row>${im.row}</xdr:row><xdr:rowOff>${(im.offY || 6) * EMU}</xdr:rowOff></xdr:from><xdr:ext cx="${im.w * EMU}" cy="${im.h * EMU}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 2}" name="Picture ${firstImageNo + i}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${i + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${im.w * EMU}" cy="${im.h * EMU}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`).join('');
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${anchors}</xdr:wsDr>`;
   }

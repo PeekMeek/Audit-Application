@@ -76,9 +76,29 @@
           <input id="set-webhook" type="url" placeholder="https://…" spellcheck="false" autocapitalize="off">
         </label>
         <p class="hint">Made in Teams with the Workflows template “Post to a chat when a webhook request is received”. To move to a channel later, make a channel workflow and paste its URL here.</p>
-        <label class="check"><input type="checkbox" id="set-thumb"> Include a small part photo in the Teams message</label>
-        <p class="hint">Teams limits message size, so the app shrinks the photo to fit. If an entry has a lot of text, the photo is left out of the Teams message (it is always in the Excel form).</p>
+        <label class="check"><input type="checkbox" id="set-thumb"> Include photos and sketches in the Teams message</label>
+        <p class="hint">Teams limits message size, so the app shrinks pictures to fit. If there are many, some are left out of the Teams message (the card says how many). Excel always gets the full-size chosen photo.</p>
         <button class="btn secondary" id="btn-test-teams" type="button">Send a test message</button>
+      </div>
+
+      <div class="card">
+        <h2>Audit site &amp; sync</h2>
+        <label>Audit site
+          <select id="set-site"></select>
+        </label>
+        <p class="hint" id="site-hint">Entries go to this audit's folders in SharePoint. The list is set by the admin and appears once sync is set up.</p>
+        <label>Sync server
+          <input id="set-sync-url" type="url" placeholder="https://…workers.dev" spellcheck="false" autocapitalize="off">
+        </label>
+        <label>Your sync token
+          <input id="set-sync-token" type="password" autocomplete="off" spellcheck="false" placeholder="From the admin, just for you">
+        </label>
+        <p class="hint">Use the same token on your phone, tablet and computer to keep your entries in step. Each person has their own token, so you only see your own entries.</p>
+        <div class="row">
+          <button class="btn secondary" id="btn-sync-now" type="button">Sync now</button>
+          <button class="btn secondary" id="btn-refresh-sites" type="button">Refresh audit sites</button>
+        </div>
+        <p class="hint" id="sync-status-settings"></p>
       </div>
 
       <button class="btn primary big" id="btn-save-settings" type="button">Save</button>
@@ -87,6 +107,7 @@
     <!-- ============ HOME ============ -->
     <section class="screen" id="screen-home" hidden>
       <button class="btn primary big" id="btn-new" type="button">＋ New application</button>
+      <div class="sync-line" id="sync-line" hidden><span id="sync-status"></span><button class="btn link small" id="btn-sync-home" type="button">Sync now</button></div>
       <div id="entry-list" class="entry-list"></div>
       <div class="empty" id="empty-state" hidden>
         <p>No applications yet.</p>
@@ -112,20 +133,20 @@
         <h2>1. Notebook page</h2>
         <div class="thumbs" id="thumbs-notebook"></div>
         <div class="row">
-          <label class="btn primary file-btn">📷 Take photo<input type="file" accept="image/*" capture="environment" id="in-notebook-cam" hidden></label>
-          <label class="btn secondary file-btn">🖼 Choose<input type="file" accept="image/*" multiple id="in-notebook-pick" hidden></label>
+          <label class="btn primary file-btn">📷 Take photo<input type="file" accept="image/*,.heic,.heif" capture="environment" id="in-notebook-cam" hidden></label>
+          <label class="btn secondary file-btn">🖼 Choose<input type="file" accept="image/*,.heic,.heif" multiple id="in-notebook-pick" hidden></label>
         </div>
-        <p class="hint">Fill the frame with the page, flat and well lit. Any orientation works: sideways or upside-down pages are straightened automatically, or tap ⟳ to turn a photo yourself. Add a second photo if the entry runs onto another page.</p>
+        <p class="hint">Fill the frame with the page, flat and well lit. Tap ✎ to crop a page down to just the entry. Any orientation works: sideways or upside-down pages are straightened automatically, or tap ⟳ to turn a photo yourself. Add a second photo if the entry runs onto another page.</p>
       </div>
 
       <div class="card">
-        <h2>2. Part photo <span class="opt">(optional)</span></h2>
+        <h2>2. Part photos <span class="opt">(optional)</span></h2>
         <div class="thumbs" id="thumbs-part"></div>
         <div class="row">
-          <label class="btn primary file-btn">📷 Take photo<input type="file" accept="image/*" capture="environment" id="in-part-cam" hidden></label>
-          <label class="btn secondary file-btn">🖼 Choose<input type="file" accept="image/*" id="in-part-pick" hidden></label>
+          <label class="btn primary file-btn">📷 Take photo<input type="file" accept="image/*,.heic,.heif" capture="environment" id="in-part-cam" hidden></label>
+          <label class="btn secondary file-btn">🖼 Choose<input type="file" accept="image/*,.heic,.heif" multiple id="in-part-pick" hidden></label>
         </div>
-        <p class="hint">This goes into the <b>Image</b> row of the form. It's straightened automatically; tap ⟳ to turn it yourself.</p>
+        <p class="hint">Add as many as you like. All go in the Teams message; tap ☆ to pick the one for the Excel <b>Image</b> row. Tap ✎ to crop or draw on a photo.</p>
       </div>
 
       <button class="btn primary big" id="btn-read" type="button" disabled>Read my notes</button>
@@ -147,6 +168,7 @@
         <label>Originator<input id="rv-originator"></label>
         <label>Workstream owner<input id="rv-owner"></label>
         <label>Notes folder (SharePoint)<input id="rv-folder"></label>
+        <label id="rv-site-label">Audit site<select id="rv-site"></select></label>
       </div>
 
       <div class="card">
@@ -158,12 +180,13 @@
         <div id="rv-supporting"></div>
       </div>
       <div class="card">
-        <h2>Other notes</h2>
-        <textarea id="rv-other" rows="2" placeholder="Anything else from the page"></textarea>
+        <h2>Notes</h2>
+        <textarea id="rv-other" rows="2" placeholder="Lines starting with “Notes:” on the page land here"></textarea>
       </div>
 
       <div class="actions">
         <button class="btn primary big" id="btn-save-post" type="button">Save &amp; post to Teams</button>
+        <button class="btn secondary" id="btn-save-excel" type="button">Save &amp; send to Excel only</button>
         <button class="btn secondary" id="btn-save" type="button">Save only</button>
         <button class="btn secondary" id="btn-export-one" type="button">Download this form (.xlsx)</button>
         <button class="btn danger" id="btn-delete" type="button" hidden>Delete entry</button>
@@ -177,6 +200,7 @@
 
   <script src="vendor/jszip.min.js"></script>
   <script src="fields.js"></script>
+  <script src="editor.js"></script>
   <script src="xlsx.js"></script>
   <script src="app.js"></script>
 </body>

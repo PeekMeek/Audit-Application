@@ -3,7 +3,7 @@
 When someone taps **Save & post to Teams**, the same Teams workflow also:
 
 1. Opens that person's workbook: `<Audit folder>/<Name> Notes/3_Workstream_Template_<Name>.xlsx`
-2. Adds a **new tab** for the application, copied from your blank "Additive Application" form, with every row filled in and the part photo in the Image row
+2. Adds a **new tab** for the application, copied from your blank "Additive Application" form, with every row filled in, the chosen part photo in the Image row, and the design sketch (if any) under *Notes for Additive Solution*
 3. Adds a line to that workbook's **Summary** tab, with a link to the new tab
 4. Adds a line to the shared **Audit Summary.xlsx** in the audit folder, with a link to the person's workbook
 
@@ -27,6 +27,8 @@ On each phone: **⚙︎ → Notes folder name** (for example `Brenden`), then **
 ---
 
 ## 2. Add the two Office Scripts (admin, one time)
+
+> **Updating a script later:** open it from **Automate → All Scripts**, select all the code, paste the new version over it, and **Save script**. Keep the same name. The workflow picks up the change automatically.
 
 1. Open any workbook in **Excel for the web**, for example your own Workstream workbook.
 2. Go to **Automate** → **New Script**.
@@ -132,3 +134,37 @@ That's all. Phones keep working with no changes.
 **If it doesn't work**, open the run in **Workflows → run history**:
 - **Add to person workbook failed with "file not found":** check the *Workbook path* output. The Notes folder name on the phone or the AuditFolder path probably doesn't match SharePoint exactly, including spaces and capital letters.
 - **A script error:** take a screenshot of the error and the step's inputs.
+
+---
+
+## 6. Audit sites (choose the audit from the app)
+
+People choose their audit site from the **Audit site** dropdown in the app's Settings. The dropdown's list comes from the sync server (see `sync/SYNC-SETUP.md`). Each entry carries the site's **id**, and the workflow turns that id into a folder path. Because the paths live only in the workflow, only you can change where entries go.
+
+1. In the workflow editor, click **+** directly **above** **Initialize variable (Audit Folder)** → **Initialize variable**:
+   - **Name:** `AuditSites` · **Type:** Object
+   - **Value:** one line per site, plus a `default` for entries with no site chosen. Type it as plain text, not with **fx**:
+     ```
+     {
+       "default": "/Site Folder/Customer/Audits/Plant A/Audit 12012026-12022026",
+       "plant-a-dec-2026": "/Site Folder/Customer/Audits/Plant A/Audit 12012026-12022026",
+       "plant-b-jan-2027": "/Site Folder/Customer/Audits/Plant B/Audit 01122027-01132027"
+     }
+     ```
+2. Open **Initialize variable (Audit Folder)**. Clear its **Value**, click **fx**, paste the line below, and click **Add**:
+   ```
+   coalesce(variables('AuditSites')?[coalesce(triggerBody()?['entry']?['auditSite'], 'default')], variables('AuditSites')?['default'])
+   ```
+3. Click **Save**.
+
+**Adding a new audit:** add a line to **AuditSites** here, and add the same id with a label to `SITES` on the sync server. Ids must match exactly.
+
+An entry whose site id isn't in **AuditSites** goes to the `default` folder.
+
+---
+
+## 7. "Save & send to Excel only"
+
+That button sends the entry with an empty list of Teams cards, so the workflow skips the Teams post and runs only the Excel steps. No workflow change is needed.
+
+If a test of the button ever puts something in the Teams chat anyway, open **Attachments is null** → **True** branch and delete the action inside it. The app always sends a card when it does post to Teams, so that branch isn't needed.

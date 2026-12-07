@@ -4,7 +4,8 @@
  * Runs on a person's own workbook (for example "3_Workstream_Template_Miko.xlsx").
  * - Adds a new tab for the application, copied from the blank "Additive Application"
  *   form in A1:B14 of the "Form Template" sheet, or of "Workstream Example" if there's no template sheet.
- * - Fills in every row and puts the part photo in the Image row.
+ * - Fills in every row, puts the chosen part photo in the Image row, and the design sketch
+ *   (if any) under the text in "Notes for Additive Solution".
  * - Adds (or updates) a line on the "Summary" tab, with a link to the new tab.
  * Posting the same entry again from the app updates its tab instead of making a duplicate.
  *
@@ -21,7 +22,7 @@ interface Photo { base64: string; w: number; h: number; }
 interface Entry {
   v: number; id: string; createdAt: string; updatedAt: string; originator: string; notesFolder: string;
   workstreamOwner: string; rows: Rows; urgency: number; confidence: number; eau: string; suggestedAM: string;
-  details: Detail[]; otherNotes: string; photo: Photo | null;
+  details: Detail[]; otherNotes: string; photo: Photo | null; sketch?: Photo | null;
 }
 
 const SUMMARY = "Summary";
@@ -91,6 +92,24 @@ function fillForm(ws: ExcelScript.Worksheet, template: ExcelScript.Range, e: Ent
     urg.getFormat().setHorizontalAlignment(ExcelScript.HorizontalAlignment.center);
   }
 
+  // Design sketch under the text in "Notes for Additive Solution" (B9)
+  if (e.sketch && e.sketch.base64) {
+    const cell = ws.getRange("B9");
+    const textH = r.additiveNotes ? cell.getFormat().getRowHeight() : 4;
+    const colW = ws.getRange("B:B").getFormat().getColumnWidth();
+    let w = Math.min(colW - 10, 300);
+    let h = w * (e.sketch.h / Math.max(1, e.sketch.w));
+    if (h > 200) { w = w * 200 / h; h = 200; }
+    cell.getFormat().setRowHeight(Math.min(409, textH + h + 10));
+    const sk = ws.addImage(e.sketch.base64);
+    sk.setLockAspectRatio(true);
+    sk.setWidth(w);
+    sk.setHeight(h);
+    sk.setLeft(cell.getLeft() + 5);
+    sk.setTop(cell.getTop() + textH + 3);
+    sk.setName("Design sketch");
+  }
+
   // Part photo in the Image row (B14)
   const imgCell = ws.getRange("B14");
   if (e.photo && e.photo.base64) {
@@ -120,7 +139,7 @@ function fillForm(ws: ExcelScript.Worksheet, template: ExcelScript.Range, e: Ent
   lines.push(["Captured", formatDate(e.createdAt)]);
   lines.push(["Last edited", formatDate(e.updatedAt)]);
   for (const d of e.details) { lines.push([d.n + ". " + d.label, d.value || ""]); }
-  if (e.otherNotes) { lines.push(["Other notes", e.otherNotes]); }
+  if (e.otherNotes) { lines.push(["Notes", e.otherNotes]); }
 
   const start = 16; // row 16, leaving row 15 blank like the template
   const head = ws.getRange("A" + start + ":B" + start);
