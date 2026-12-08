@@ -4,27 +4,27 @@
   'use strict';
 
   const REQUIRED = [
-    { key: 'appName', label: 'Application Name' },
-    { key: 'appDesc', label: 'Application Description' },
-    { key: 'department', label: 'Department/area/product line' },
-    { key: 'issue', label: 'Current Issue/challenge' },
-    { key: 'downtime', label: 'Downtime impact' },
-    { key: 'urgency', label: 'Urgency/Importance Scale (1-10)', type: 'scale' },
-    { key: 'partSize', label: 'Approximate part size' },
-    { key: 'currentMethod', label: 'Current material/manufacturing method' },
-    { key: 'confidence', label: 'Confidence Scale (1-10)', type: 'scale' },
-    { key: 'photo', label: 'Photo', type: 'photo' },
-    { key: 'suggestedAM', label: 'Suggested AM material/process' }
+    { key: 'appName', label: 'Application Name', hint: 'a short name for the part or idea, usually a few words, e.g. "Gripper arm", "Coolant nozzle bracket"' },
+    { key: 'appDesc', label: 'Application Description', hint: 'a sentence or two on what the part does or where it is used, e.g. "Grabs the part and rotates it to the correct orientation"' },
+    { key: 'department', label: 'Department/area/product line', hint: 'a department, area, line, cell or product line, e.g. "Machining", "Line 2", "Battery floor", "Assembly"' },
+    { key: 'issue', label: 'Current Issue/challenge', hint: 'the problem today: breaks, wears out, cracks, too slow, safety, obsolete, quality, inventory' },
+    { key: 'downtime', label: 'Downtime impact', hint: 'time or production lost when it fails, e.g. "4 hrs per failure", "line down 2 days", "none"' },
+    { key: 'urgency', label: 'Urgency/Importance Scale (1-10)', hint: 'a number from 1 to 10 (the first 1-10 rating on the page)', type: 'scale' },
+    { key: 'partSize', label: 'Approximate part size', hint: 'dimensions or size, e.g. 3" x 2" x 0.5", 300 x 300 x 60 mm, "fits in hand"' },
+    { key: 'currentMethod', label: 'Current material/manufacturing method', hint: 'today\'s material and/or how it is made, e.g. "aluminum, machined", "injection molded ABS", "steel weldment", "bought from vendor"' },
+    { key: 'confidence', label: 'Confidence Scale (1-10)', hint: 'a number from 1 to 10 (the second 1-10 rating on the page)', type: 'scale' },
+    { key: 'photo', label: 'Photo', hint: 'usually just a check mark or "photo" to show a photo was taken', type: 'photo' },
+    { key: 'suggestedAM', label: 'Suggested AM material/process', hint: 'an additive (3D printing) process and/or material, e.g. "FDM", "SLS", "MJF", "SLA", "metal DMLS", "PETG", "CF nylon", "Bambu", "Markforged", "onsite"' }
   ].map(f => Object.assign(f, { section: 'required' }));
 
   const SUPPORTING = [
-    { key: 'eau', label: 'EAU (Estimated Annual Usage)' },
-    { key: 'partCost', label: 'Current part cost' },
-    { key: 'leadTime', label: 'Lead time' },
-    { key: 'eol', label: 'EOL concern' },
-    { key: 'safety', label: 'Safety concern' },
-    { key: 'customerInterest', label: 'Customer buy-in/interest' },
-    { key: 'customerQuote', label: 'Customer quote/input' }
+    { key: 'eau', label: 'EAU (Estimated Annual Usage)', hint: 'a quantity per year, e.g. "12", "500/yr", "2 per month"' },
+    { key: 'partCost', label: 'Current part cost', hint: 'a price, usually with $, e.g. "$145", "$1.2k ea"' },
+    { key: 'leadTime', label: 'Lead time', hint: 'how long it takes to get one, e.g. "6 wks", "3 days", "12 weeks"' },
+    { key: 'eol', label: 'EOL concern', hint: 'end-of-life or obsolescence: discontinued, supplier gone, no drawings, last-time buy' },
+    { key: 'safety', label: 'Safety concern', hint: 'a safety concern or "none"' },
+    { key: 'customerInterest', label: 'Customer buy-in/interest', hint: 'how interested the customer is, e.g. "high", "maint. lead asked for it", "not yet discussed"' },
+    { key: 'customerQuote', label: 'Customer quote/input', hint: 'something the customer said or asked, often in quotes, or a quote/price they gave' }
   ].map(f => Object.assign(f, { section: 'supporting' }));
 
   const ALL = REQUIRED.concat(SUPPORTING);
@@ -65,7 +65,7 @@
 
   /* ---------- AI prompt ---------- */
   function buildPrompt() {
-    const list = (arr, start) => arr.map((f, i) => `${start + i}. ${f.key} — ${f.label}`).join('\n');
+    const list = (arr, start) => arr.map((f, i) => `${start + i}. ${f.key} — ${f.label}. Usually: ${f.hint}`).join('\n');
     const shape = '{"rotateToFix":[0],"listStyle":"numbered|bulleted|mixed|unclear","fields":{' +
       KEYS.map(k => `"${k}":{"value":"","uncertain":false}`).join(',') +
       '},"notes":"","warnings":[],"extraText":""}';
@@ -85,10 +85,12 @@ Page orientation:
 
 How to read the page:
 - Any mark at the start of a line starts the next field. Marks include bullets and dots (• · ●), dashes (- – —), asterisks (*), plus signs (+), check marks and crosses (✓ ✔ ☑ ✗ x), boxes (☐ □ ■), arrows (→ > ➤ -> =>), stars (★ ☆), circles (o ○), tildes (~), letters such as "a)" or "b.", and numbers (1.  1)  (1)  ①). The writer may use any of these and may mix different marks on the same page.
+- A vertical bar "|" inside a line works like a new mark: the text before it belongs to the current item and the text after it starts the next item. If the "|" is followed by a number, such as "| 3." or "|3)", the text after it goes to that numbered item instead (3 is department). A "|" at the very end of a line just closes that item. Several bars on one line split it several times.
 - The mark itself is not part of the value: return only the text after it.
 - A line holding only a mark, or a mark followed by "N/A", "—" or "-", is a field left blank on purpose. For photo, a line with only a mark (especially a check mark) means a photo was taken: return "✓".
 - The same number can appear on more than one line (for example two lines both starting "4."), and sub-numbers such as 4a, 4b, 4.1 or 4.2 belong to item 4. All of those lines belong to the same field: join their text in the order written, one per line. They count as one item, not several.
 - Lines without a mark continue the previous field. If the page uses no marks at all, treat each new line as the next field unless it is clearly the wrapped continuation of the line above (it starts in lowercase or finishes the previous sentence).
+- Place values by what they say, not only by where they are. Each field above lists what it usually looks like. Use the order as the starting point, but when a line clearly matches a different field than its position suggests (for example a short name like "Gripper arm" followed by a sentence like "Grabs the part and rotates it…" are the Application Name and the Application Description, even if the writer skipped or swapped lines), put it in the field it matches, keep the rest of the list in order around it, mark the moved fields uncertain and say what you moved in warnings. Written numbers and written labels outrank this: only use content to place an unnumbered, unlabeled line. When a line could fit more than one field, keep it in its position.
 - If the items are numbered, use the number to place the value (7 is partSize, 12 is eau, 18 is customerQuote), even if some numbers are skipped. The writer normally keeps counting from 12 to 18 for SUPPORTING; if they restart at 1 under a "Supporting" heading instead, 1-7 there mean items 12-18. If the items use other marks, use their order.
 - Headings such as "Required" or "Supporting" (or "R" / "S", or a drawn divider line) may appear. Items after the 11th belong to SUPPORTING in order, with or without a heading.
 - If the writer did write a field label (for example "EAU: 500"), use the label to place the value and leave the label out of the value.

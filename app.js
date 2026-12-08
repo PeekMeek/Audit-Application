@@ -116,9 +116,43 @@
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
     return { dataUrl: c.toDataURL('image/jpeg', quality), w, h };
   }
+  // iPhone photos are often HEIC. Safari opens those, but Chrome, Edge and Firefox can't, so the
+  // app converts them to JPEG first with the heic-to library, loaded only the first time it's needed.
+  const HEIC_LIB = 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/dist/iife/heic-to.js';
+  let heicLib = null;
+  function loadHeicLib() {
+    if (!heicLib) {
+      heicLib = new Promise((resolve, reject) => {
+        if (window.HeicTo) { resolve(window.HeicTo); return; }
+        const s = document.createElement('script');
+        s.src = HEIC_LIB; s.async = true; s.crossOrigin = 'anonymous'; // a CORS response can be kept for offline use
+        s.onload = () => (window.HeicTo ? resolve(window.HeicTo) : reject(new Error('converter missing')));
+        s.onerror = () => reject(new Error('converter not loaded'));
+        document.head.append(s);
+      }).catch(err => { heicLib = null; throw err; });
+    }
+    return heicLib;
+  }
+  const looksHeic = (f) => /image\/hei[cf]/i.test(f.type || '') || /\.(heic|heif)$/i.test(f.name || '');
   async function fileToPhoto(file, maxDim) {
     const url = URL.createObjectURL(file);
-    try { return await toJpeg(url, maxDim, 0.85); } finally { URL.revokeObjectURL(url); }
+    try { return await toJpeg(url, maxDim, 0.85); }
+    catch (e) { if (!looksHeic(file)) throw e; }
+    finally { URL.revokeObjectURL(url); }
+    // This browser couldn't open the iPhone photo: convert it.
+    toast('Converting iPhone photo…');
+    let jpeg;
+    try {
+      const HeicTo = await loadHeicLib();
+      jpeg = await HeicTo({ blob: file, type: 'image/jpeg', quality: 0.92 });
+      if (Array.isArray(jpeg)) jpeg = jpeg[0];
+    } catch (e) {
+      throw new Error('This browser can\'t open iPhone (HEIC) photos, and the converter couldn\'t be loaded. Check the internet connection and try again, or set the iPhone to save JPEGs: Settings › Camera › Formats › Most Compatible.');
+    }
+    const url2 = URL.createObjectURL(jpeg);
+    try { return await toJpeg(url2, maxDim, 0.85); }
+    catch (e) { throw new Error('That iPhone photo couldn\'t be converted. Try saving it as a JPEG first.'); }
+    finally { URL.revokeObjectURL(url2); }
   }
   // Turn a photo clockwise by 90, 180 or 270 degrees.
   async function rotatePhoto(photo, deg) {
@@ -680,8 +714,8 @@
           list.length ? gallery : el('p', { class: 'hint', text: 'No part photos yet.' }),
           list.length > 1 ? el('p', { class: 'hint', text: 'All photos go in the Teams message. Tap ☆ to choose the one for Excel.' }) : null,
           el('div', { class: 'photo-tools' },
-            el('label', { class: 'btn secondary file-btn' }, '📷 Take', el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: addPhotos })),
-            el('label', { class: 'btn secondary file-btn' }, '🖼 Choose', el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: addPhotos })))
+            el('label', { class: 'btn secondary file-btn' }, '📷 Take', el('input', { type: 'file', accept: 'image/*,.heic,.heif', capture: 'environment', hidden: true, onchange: addPhotos })),
+            el('label', { class: 'btn secondary file-btn' }, '🖼 Choose', el('input', { type: 'file', accept: 'image/*,.heic,.heif', multiple: true, hidden: true, onchange: addPhotos })))
         ].filter(Boolean));
       };
       renderPhoto();
@@ -725,8 +759,8 @@
           onEdit: async () => { const out = await AAEditor.open(e.sketch, { mode: 'draw', title: 'Design sketch' }); if (out) setSketch(out); }
         })) : null,
         el('div', { class: 'photo-tools' },
-          el('label', { class: 'btn secondary file-btn' }, e.sketch ? '📷 Retake' : '📷 Photo of sketch', el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: fromFile })),
-          el('label', { class: 'btn secondary file-btn' }, '🖼 Choose', el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: fromFile })),
+          el('label', { class: 'btn secondary file-btn' }, e.sketch ? '📷 Retake' : '📷 Photo of sketch', el('input', { type: 'file', accept: 'image/*,.heic,.heif', capture: 'environment', hidden: true, onchange: fromFile })),
+          el('label', { class: 'btn secondary file-btn' }, '🖼 Choose', el('input', { type: 'file', accept: 'image/*,.heic,.heif', hidden: true, onchange: fromFile })),
           pages.length ? el('button', { class: 'btn secondary', type: 'button', text: '✂︎ From notebook page',
             onclick: () => { if (pages.length === 1) cropFrom(pages[0]); else picker.hidden = !picker.hidden; } }) : null),
         pages.length > 1 ? picker : null

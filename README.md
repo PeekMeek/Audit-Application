@@ -133,6 +133,8 @@ Each page costs roughly a cent or two to read. Photos go straight from the phone
 - **Repeated numbers are joined.** If the same number appears on more than one line, such as two lines starting "4.", or 4a / 4b / 4.1, all of those lines go into that one item, in order.
 - **"Notes:" lines** (or "Note:") go into the **Notes** section instead of counting as an item. Unmarked lines right below a note are part of it.
 - **Sizes go to part size.** If a size like 3" x 2", 300mm x 300mm x 60mm or 4' x 8' is written anywhere on the page, it's copied into **Approximate part size**. The review screen flags it so you can check it.
+- **"|" starts the next item on the same line.** `Gripper arm | Grabs the part and rotates it` fills items 1 and 2. `Gripper arm | 3. Assembly` puts "Assembly" in item 3, Department.
+- **Placement by meaning:** the AI also looks at what each line says. A short name followed by a sentence about what the part does goes into Application Name and Description even if a line was skipped or swapped, and the same goes for a $ price, a lead time, a 3D printing process, and so on. Written numbers and labels always win. Anything it moved is flagged on the review screen.
 
 ## Photos, cropping and sketches
 
